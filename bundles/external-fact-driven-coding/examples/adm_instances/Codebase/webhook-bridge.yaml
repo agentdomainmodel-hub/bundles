@@ -1,0 +1,2 @@
+path: /workspace/webhook-bridge
+summary: Go service that ingests partner webhooks, verifies signatures, and forwards normalized events to internal queues.

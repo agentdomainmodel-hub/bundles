@@ -1,0 +1,3 @@
+system: ExternalSystem/acme-webhooks
+claim: Acme computes the X-Acme-Signature HMAC-SHA256 header over raw HTTP body bytes before any JSON whitespace normalization or key sorting.
+verified: 2026-04-12 live probe against sandbox webhook emitter v2.4 (4 payload shapes)

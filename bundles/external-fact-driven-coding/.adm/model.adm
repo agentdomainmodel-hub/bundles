@@ -1,0 +1,145 @@
+model external-fact-driven-coding (External-Fact-Driven Coding) {
+  summary Track verified facts about external systems, technical decisions, and mechanically checked code links.
+
+  policy RequirementLine (Redraw the Requirement Line) {
+    summary Question the requirement itself against observed external boundaries before inventing workarounds.
+    rule When designing a feature on top of external systems, do not jump straight to forcing the original requirement through. Inspect both how external systems behave and where they intentionally stop. Treat explicit external limits, delays, or non-support as design signals to redraw the requirement line; if you still choose to cross that line, document why the workaround is justified before building it.
+    rationale Lines that external systems refuse to cross usually reflect hard constraints or disproportionate cost; forcing requirements past them accumulates brittle workarounds.
+  }
+
+  policy SyncCodeLinks (Check Before Editing, Verify Links After, Keep Decisions Out of Comments) {
+    summary Read active linked TechTopics before editing code, verify code_links and tests in the same change, and leave external facts and decisions in the model instead of code comments.
+    rule Before modifying files in a tracked Codebase, run `adm run TechTopic.for-file <codebase-id> <rel-path>...` (or `adm run TechTopic.for-file <codebase-id> --diff <base-branch> [repo-or-worktree-path]` for multi-file edits) and read matched active TechTopics for external constraints, rationale, and rejected alternatives. Whenever edits move or rename linked files, symbols, @label comments, or verified_by tests, update code_links in the same change and run `adm run TechTopic.verify-links <codebase-id> [repo-or-worktree-path]` until it reports 0 issues. Code must never embed model or observation IDs; when neither a file path nor a named symbol pins a spot, mark it with a neutral kebab-case `@label <name>` comment. In code comments and docstrings, explain only what the code does and local implementation mechanics—do not duplicate external system facts, design rationale, or rejected alternatives in comments; anchor them in the model via symbols or @label instead.
+    rationale Unidirectional links rot silently unless read before edits and checked mechanically whenever code changes, and duplicating external facts or decisions inside code comments splits the source of truth so stale comments mislead future edits.
+  }
+}
+
+entity Codebase (Codebase) {
+  summary Minimal seam stub representing a directly developed repository (replace with your existing repository Entity on adoption)
+  identity One standalone git repository that the agent edits and verifies directly; excludes read-only reference clones, nested packages, and temporary worktrees.
+  repository yaml
+
+  path (Repository Path) text required {
+    description Absolute local path to the repository's primary checkout.
+  }
+  summary (Role) text required {
+    description Brief summary of what this repository owns.
+  }
+}
+
+entity ExternalSystem (External System) {
+  summary An external system, API, runtime, or source whose behavior our code depends on but does not control
+  identity One independently operated or versioned external service, site, runtime, or API whose constraints are tracked together; routine version upgrades or minor URL moves remain the same instance, while a forked or separate product is a new instance.
+  repository yaml
+
+  name (Name) text required {
+    description Official name of the external system.
+  }
+  summary (Summary) text required {
+    description What this system is, what our code depends on, and its high-level access characteristics. Do not put individual behavioral facts here.
+  }
+  docs (Documentation URL) text {
+    description Canonical documentation or portal URL used as the starting point for lookups.
+  }
+  repo (Local Clone) group {
+    description Populate only for external systems with public source code inspected via a local read-only clone. Omit this group and both clone policies below if you only track websites or closed APIs.
+    path (Clone Path) text required {
+      description Absolute local path to the shallow read-only clone used for code inspection.
+    }
+    upstream (Upstream URL) text required {
+      description Remote repository URL fetched when refreshing the clone.
+    }
+  }
+
+  policy InspectLatestCode (Inspect Latest Code) {
+    summary Refresh a local clone to the latest default-branch commit before inspecting an external system's source.
+    rule Before investigating the source of an ExternalSystem that has a local repo clone, update the clone to the latest commit on its default branch unless a specific commit or release tag is explicitly targeted.
+    rationale External systems change across releases; reading a stale clone turns obsolete behavior into recorded facts.
+  }
+
+  policy SlimReadOnlyClone (Keep Local Clones Shallow and Read-Only) {
+    summary Keep local source clones at a single latest commit without LFS payloads, dependencies, or build artifacts.
+    rule Maintain each external local clone at depth 1 on its default branch (`--depth 1 --no-tags --single-branch`, skipping LFS smudge). Deepen history only for a targeted investigation, then prune back on the next refresh. Never install dependencies or run builds inside a read-only reference clone, and remove the clone when retiring the ExternalSystem.
+    rationale Active upstream repositories carry large histories, LFS binaries, and build outputs that consume disk space while inspections only need current readable source.
+  }
+}
+
+entity Observation (Observation) {
+  summary One verified first-hand fact about how a specific external system behaves
+  identity One behavioral, response, or constraint axis of a single ExternalSystem that changes and is re-verified together (including confirmed absence of a capability); excludes raw event logs, guesses, and our own design or workaround decisions. Re-verifying the same behavior updates the existing Observation in place; a different axis or system is a separate Observation.
+  repository yaml
+
+  system (External System) ref ExternalSystem required {
+    description The external system this observation describes.
+  }
+  claim (Observed Fact) text required {
+    description Confirmed current behavioral fact, including any rationale explicitly stated in upstream code, docs, or responses. Never mix in speculation, historical logs, or our workaround design.
+  }
+  verified (Verification Evidence) text required {
+    description Concise 1-2 line latest verification summary for tracking drift: YYYY-MM-DD followed by commit hash and path (code), URL (docs), or version, probe method, and sample scope (live probe). Do not accumulate past check logs or request ID lists.
+  }
+}
+
+entity TechTopic (Tech Topic) {
+  summary A technical decision, constraint, or workaround anchored to external facts and linked to code
+  identity One independent integration problem axis whose constraints, decisions, and code links must be maintained together as external behavior shifts; excludes one-off tasks and pure internal decisions unrelated to external behavior. Update in place as mitigations evolve, and split when a sub-problem becomes an independent maintenance axis.
+  repository markdown {
+    body content
+    op for-file (Find Active Topics for Files) {
+      run python3 .adm/scripts/code-links.py for-file
+      description Args: `<codebase-id> <rel-path>...` or `<codebase-id> --diff <base-branch> [repo-or-worktree-path]`. Prints matching Active (spec Active) TechTopics whose code_links match the given files (with glob and brace expansion) along with linked locations and verified_by tests. Exits non-zero on CLI/config error. Used before editing under SyncCodeLinks.
+    }
+    op verify-links (Verify Code Links) {
+      run python3 .adm/scripts/code-links.py verify
+      description Args: `<codebase-id> [repo-or-worktree-path]` (defaults to Codebase.path). Checks Active (spec Active) TechTopics' code_links for missing files/globs, missing #symbol or @label anchors, orphan @label comments in the repository, and missing verified_by test files/symbols. Prints a concise summary to stdout; prints issue list to stderr and exits 1 on failure. Enforces SyncCodeLinks.
+    }
+  }
+
+  title (Title) text required {
+    description Short descriptive name of this technical topic.
+  }
+  status (Status) choice required {
+    description Validity of this record—not work progress.
+    active (Active) {
+      description Currently valid and actively maintained for pre-edit lookup and link verification.
+    }
+    retired (Retired) {
+      description Obsolete, superseded, or merged into another topic and no longer active.
+    }
+  }
+  observations (Supporting Observations) ref Observation many {
+    description Observations that this decision or workaround relies on.
+  }
+  code_links (Code Links) group many {
+    description Code locations implementing or constrained by this topic. Leave empty for unimplemented decisions or pure non-goals.
+    codebase (Codebase) ref Codebase required {
+      description Repository containing the linked code.
+    }
+    locations (Locations) text many required {
+      description Repository-relative path/glob, path#symbol, or path#label (@label comment), chosen at the thinnest granularity that pins the spot.
+    }
+    verified_by (Verified By) text many {
+      description Test file paths or file#symbol references guarding this decision. Leave empty if no automated test exists yet.
+    }
+  }
+  content (Analysis & Decision) text required {
+    description Problem statement, chosen approach and rationale, rejected alternatives and non-goals, and re-check triggers organized under clear ### subheadings. Leave code-readable details to code_links.
+  }
+
+  policy RiskProportionalRecords (Record Risk-Proportional Negative Knowledge Only) {
+    summary Track only topics that pass the deletion test, prioritizing rejected alternatives and hard limits while leaving implementation details in code.
+    rule Do not document an entire codebase with TechTopics. Keep a TechTopic only when deleting it could cause a future session to break code or repeat an external trap. Emphasize why the constraint exists, which alternatives were investigated and rejected, and which lines must not be crossed. Do not copy code-readable implementation details (internal flag names, constants, branch tables, or exhaustive file lists) into prose—leave those to code_links and tests.
+    rationale Exhaustive code summaries drift rapidly and bloat context, whereas negative knowledge—rejected options and subtle external constraints—cannot be inferred from reading the code alone.
+  }
+
+  spec Active (Active Tech Topics) {
+    criteria TechTopics currently valid for pre-edit lookup and link verification.
+    where {
+      status = active
+    }
+  }
+}
+
+service observe (Probe External Behavior) {
+  skill .adm/skills/observe
+}

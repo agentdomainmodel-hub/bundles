@@ -1,0 +1,3 @@
+name: Acme Webhooks API
+summary: Partner webhook delivery system pushing order and billing events to our ingestion endpoint.
+docs: https://developers.example.com/webhooks

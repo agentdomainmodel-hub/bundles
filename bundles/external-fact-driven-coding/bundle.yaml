@@ -1,0 +1,15 @@
+name: External-Fact-Driven Coding
+description: >-
+  Use when your codebase integrates with uncontrollable external websites, APIs, runtimes, or protocols that shift without notice and break assumptions.
+  Tracks external systems, first-hand verified observations, and risk-proportional technical topics with unidirectional code links checked before and after edits.
+  Do not use for fully self-controlled stacks or trivial SDK wrappers with no subtle behavioral constraints.
+  Includes a zero-dependency Python link-verification script, a probing skill, and example instances.
+version: 1.0.0
+adm: "^0.3.0"
+license: MIT
+tags:
+  - coding
+  - external-systems
+  - observations
+  - code-links
+  - traceability

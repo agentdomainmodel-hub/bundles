@@ -1,0 +1,3 @@
+system: ExternalSystem/acme-webhooks
+claim: Acme retries non-2xx deliveries with exponential backoff for up to 24 hours and may emit duplicate deliveries with the same event_id even after a slow 200 response.
+verified: 2026-04-12 https://developers.example.com/webhooks#retries and staging replay of 12 timed-out events
